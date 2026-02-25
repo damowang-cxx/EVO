@@ -1,0 +1,36 @@
+{
+  "name": "deskpet",
+  "version": "0.1.0",
+  "description": "Desktop 3D avatar shell + chat panel + context bridge for LangGraph agents.",
+  "main": "dist/desktop-main/main.js",
+  "private": true,
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "build:main": "tsc -p tsconfig.node.json",
+    "build:renderer": "vite build",
+    "build": "npm run clean && npm run build:main && npm run build:renderer",
+    "dev:main": "tsc -p tsconfig.node.json --watch --preserveWatchOutput",
+    "dev:renderer": "vite",
+    "dev:electron": "wait-on tcp:5173 file:dist/desktop-main/main.js && electron .",
+    "dev": "concurrently -k -n MAIN,RENDERER,ELECTRON -c blue,green,magenta \"npm:dev:main\" \"npm:dev:renderer\" \"npm:dev:electron\"",
+    "start": "npm run build && electron ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "active-win": "^8.2.1",
+    "electron": "^40.6.1",
+    "screenshot-desktop": "^1.15.3",
+    "three": "^0.183.1"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.0",
+    "@types/three": "^0.183.1",
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "wait-on": "^9.0.4"
+  }
+}

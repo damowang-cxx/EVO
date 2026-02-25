@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DeskPet Avatar</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="avatar-canvas"></canvas>
+      <div class="controls">
+        <button id="toggle-chat" type="button">Chat</button>
+        <button id="capture-context" type="button">Capture</button>
+        <button id="toggle-through" type="button">PassThrough</button>
+        <button id="load-audio" type="button">LoadAudio</button>
+      </div>
+      <div class="amp-control">
+        <label for="debug-amp">DebugAmp</label>
+        <input id="debug-amp" type="range" min="0" max="1" step="0.01" value="0" />
+      </div>
+      <p id="status">Shortcuts: Ctrl/Cmd+Shift+C capture, X passthrough, S screenshot.</p>
+      <p id="metrics">fps -- | amp 0.00 | particles 147456</p>
+      <input id="audio-file" type="file" accept="audio/*" hidden />
+      <audio id="avatar-audio" preload="auto" hidden></audio>
+    </div>
+    <script type="module" src="/context-bridge/src/avatar/main.ts"></script>
+  </body>
+</html>

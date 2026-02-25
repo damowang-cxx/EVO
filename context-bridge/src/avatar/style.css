@@ -1,0 +1,118 @@
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&display=swap");
+
+:root {
+  --panel-bg-1: rgba(6, 14, 28, 0.72);
+  --panel-bg-2: rgba(21, 46, 80, 0.38);
+  --line: rgba(145, 209, 255, 0.34);
+  --text: #eaf5ff;
+  --muted: #9ec1de;
+  --button: rgba(12, 29, 52, 0.72);
+  --button-hover: rgba(28, 67, 108, 0.82);
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Space Grotesk", sans-serif;
+  background: transparent;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(circle at 14% 16%, rgba(95, 199, 255, 0.2), transparent 44%),
+    radial-gradient(circle at 86% 8%, rgba(241, 140, 90, 0.15), transparent 42%),
+    linear-gradient(170deg, var(--panel-bg-1), var(--panel-bg-2));
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.36),
+    inset 0 0 72px rgba(7, 18, 34, 0.58);
+  backdrop-filter: blur(3px);
+  -webkit-app-region: drag;
+}
+
+#avatar-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 22px;
+  pointer-events: none;
+}
+
+.controls {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 64px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  -webkit-app-region: no-drag;
+}
+
+.controls button {
+  border: 1px solid rgba(131, 183, 228, 0.42);
+  border-radius: 10px;
+  background: var(--button);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 7px 6px;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    background 120ms ease;
+}
+
+.controls button:hover {
+  transform: translateY(-1px);
+  background: var(--button-hover);
+}
+
+.amp-control {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 40px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 10px;
+  -webkit-app-region: no-drag;
+}
+
+.amp-control input {
+  width: 100%;
+}
+
+#status,
+#metrics {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
+  -webkit-app-region: no-drag;
+}
+
+#status {
+  bottom: 22px;
+}
+
+#metrics {
+  bottom: 8px;
+}
+
