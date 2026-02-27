@@ -196,9 +196,9 @@ const SHAPE_DYNAMICS: [ShapeDynamicsProfile, ShapeDynamicsProfile, ShapeDynamics
   ];
 
 const PALETTE_PAIRS: [PalettePair, PalettePair, PalettePair] = [
-  { left: "#00F5FF", right: "#FF3CAC" },
-  { left: "#22FFD1", right: "#7A5CFF" },
-  { left: "#2DE2E6", right: "#FFB703" }
+  { left: "#00E5FF", right: "#FF007F" }, // Cyber Cyan <-> Neon Pink
+  { left: "#0044FF", right: "#FF0000" }, // Electric Blue <-> Crimson Red
+  { left: "#00FF66", right: "#FF6600" }  // Acid Green <-> Blaze Orange
 ];
 
 const PALETTE_LEFT_COLORS = PALETTE_PAIRS.map((pair) => new THREE.Color(pair.left));
@@ -213,8 +213,8 @@ const paletteState: PaletteCycleState = {
   mix: 0
 };
 
-const fallbackTint = new THREE.Color("#4cf5ff");
-const fallbackConvergeTint = new THREE.Color("#ff4aa8");
+const fallbackTint = new THREE.Color("#00E5FF");
+const fallbackConvergeTint = new THREE.Color("#FF007F");
 const paletteScratchB = new THREE.Color();
 
 function detectRuntimeConfig(): RuntimeConfig {
@@ -1182,34 +1182,44 @@ function createParticleData(count: number): ParticleData {
     const phi = Math.acos(2 * v - 1);
 
     const coreBranch = Math.random();
-    if (coreBranch < 0.22) {
-      // Keep an inner shell but carve out the center.
-      const r = 0.62 + Math.random() * 0.48;
-      core[i3] = r * Math.sin(phi) * Math.cos(theta) * 0.96;
-      core[i3 + 1] = r * Math.sin(phi) * Math.sin(theta) * 1.06;
-      core[i3 + 2] = r * Math.cos(phi) * 0.9;
-    } else if (coreBranch < 0.72) {
-      const shellR = 1.1 + Math.random() * 0.92;
-      core[i3] = shellR * Math.sin(phi) * Math.cos(theta) * 0.96;
-      core[i3 + 1] = shellR * Math.sin(phi) * Math.sin(theta) * 1.1;
-      core[i3 + 2] = shellR * Math.cos(phi) * 0.9;
-    } else if (coreBranch < 0.92) {
-      const ringR = 1.35 + Math.random() * 1.05;
+    if (coreBranch < 0.10) {
+      // Dense quantum nucleus
+      const r = 0.3 + Math.random() * 0.4;
+      const swirl = theta + phi * 2.0;
+      core[i3] = r * Math.sin(phi) * Math.cos(swirl);
+      core[i3 + 1] = r * Math.sin(phi) * Math.sin(swirl);
+      core[i3 + 2] = r * Math.cos(phi);
+    } else if (coreBranch < 0.45) {
+      // Intersecting orbital rings (Reduced density to prevent overlap whiteout)
+      const ringId = Math.floor(Math.random() * 3);
       const ringA = Math.random() * TAU;
-      core[i3] = Math.cos(ringA) * ringR;
-      core[i3 + 1] = (Math.random() - 0.5) * 0.34;
-      core[i3 + 2] = Math.sin(ringA) * ringR * 0.84;
+      const ringR = 1.3 + Math.random() * 0.5;
+      const thickness = (Math.random() - 0.5) * 0.24;
+
+      const x = Math.cos(ringA) * ringR;
+      const y = thickness;
+      const z = Math.sin(ringA) * ringR;
+
+      const angle1 = (ringId * Math.PI) / 3;
+      const angle2 = Math.PI / 4;
+
+      const y1 = y * Math.cos(angle2) - z * Math.sin(angle2);
+      const z1 = y * Math.sin(angle2) + z * Math.cos(angle2);
+
+      core[i3] = x * Math.cos(angle1) + z1 * Math.sin(angle1);
+      core[i3 + 1] = y1;
+      core[i3 + 2] = -x * Math.sin(angle1) + z1 * Math.cos(angle1);
     } else {
-      const stalkT = Math.random();
-      const stalkSide = Math.random() > 0.5 ? 1 : -1;
-      core[i3] = (Math.random() - 0.5) * 0.42;
-      core[i3 + 1] = stalkSide * (0.66 + stalkT * 1.22);
-      core[i3 + 2] = (Math.random() - 0.5) * 0.42;
+      // Outer diffuse energy shell (Nebula-like, increased density)
+      const r = 1.9 + Math.random() * 0.6;
+      core[i3] = r * Math.sin(phi) * Math.cos(theta);
+      core[i3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+      core[i3 + 2] = r * Math.cos(phi);
     }
 
     const coreLenSq =
       core[i3] * core[i3] + core[i3 + 1] * core[i3 + 1] + core[i3 + 2] * core[i3 + 2];
-    const minCoreRadius = 0.56;
+    const minCoreRadius = 0.28;
     if (coreLenSq < minCoreRadius * minCoreRadius) {
       const coreLen = Math.max(1e-4, Math.sqrt(coreLenSq));
       const scale = minCoreRadius / coreLen;
@@ -1544,8 +1554,8 @@ function animate(now: number): void {
     const stripV =
       mobiusV[i] +
       Math.sin(simTime * mobiusDynamics.pulseFreq + localPhase * 1.8) *
-        mobiusLane[i] *
-        0.55;
+      mobiusLane[i] *
+      0.55;
     const centerX = MOBIUS_EIGHT_RADIUS_X * sinU;
     const centerY = MOBIUS_EIGHT_RADIUS_Y * sinU * cosU;
     const tanX = MOBIUS_EIGHT_RADIUS_X * cosU;

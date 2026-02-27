@@ -53,9 +53,11 @@ void main() {
   vec3 rightCurrent = getRightColor(uPaletteIndexCurrent);
   vec3 rightNext = getRightColor(uPaletteIndexNext);
 
-  vec3 leftColor = mix(leftCurrent, leftNext, uPaletteMix);
-  vec3 rightColor = mix(rightCurrent, rightNext, uPaletteMix);
-  vec3 baseColor = mix(leftColor, rightColor, smoothstep(0.0, 1.0, vGradientX));
+  // Calculate length vectors for a spherical interpolation approach 
+  // Custom RGB curve approximation to avoid passing through white/grey
+  vec3 leftColor = normalize(mix(leftCurrent, leftNext, uPaletteMix)) * mix(length(leftCurrent), length(leftNext), uPaletteMix);
+  vec3 rightColor = normalize(mix(rightCurrent, rightNext, uPaletteMix)) * mix(length(rightCurrent), length(rightNext), uPaletteMix);
+  vec3 baseColor = normalize(mix(leftColor, rightColor, smoothstep(0.0, 1.0, vGradientX))) * mix(length(leftColor), length(rightColor), smoothstep(0.0, 1.0, vGradientX));
 
   float shimmer = 0.82 + 0.18 * sin(uTime * 7.2 + vSeed * 39.0 + vBand * 4.8);
   float scan = 0.88 + 0.12 * sin(uTime * 3.3 + uv.y * 22.0 + vSeed * 11.0);
@@ -68,12 +70,22 @@ void main() {
   }
 
   float energy = (0.78 + ringMask * 0.36) * shimmer * scan * bandBoost;
-  energy *= 1.0 + uAudioAmp * 0.32 + uConverge * 0.4;
+  energy *= 1.0 + uAudioAmp * 0.25 + uConverge * 0.2;
   energy *= mix(0.18, 1.0, centerGate);
 
   vec3 color = baseColor * energy * (0.9 + vPulse * 0.12);
   color *= mix(0.58, 1.0, centerGate);
-  color /= 1.0 + (0.45 + centerThin * 0.8) * dot(color, vec3(0.3333));
+  
+  // Hard clamp tone mapping to completely eliminate whiteout
+  float maxChannel = max(color.r, max(color.g, color.b));
+  if (maxChannel > 1.0) {
+    // Force the brightest channel to exactly 1.0, proportionally scaling the others
+    // This perfectly preserves the exact original hue without any white blending
+    color /= maxChannel;
+  } else {
+    color /= 1.0 + (0.35 + centerThin * 0.6) * dot(color, vec3(0.3333));
+  }
+  
   float alpha = coreMask * (uBaseOpacity + ringMask * 0.16);
   alpha *= 0.92 + uAudioAmp * 0.08;
   alpha *= mix(0.1, 1.0, centerGate);
