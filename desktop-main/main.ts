@@ -1,5 +1,4 @@
-﻿import { fork, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { fork, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import {
   app,
@@ -10,7 +9,7 @@ import {
   type MenuItemConstructorOptions,
   screen
 } from "electron";
-import type { AvatarState, CaptureUpdate, ChatMessage } from "../shared/contracts";
+import type { AvatarState, CaptureUpdate, WindowDragPoint } from "../shared/contracts";
 import type { CaptureRequest, ContextPack } from "../shared/contextPack";
 
 const CONTEXT_SERVICE_PORT = Number(process.env.CONTEXT_SERVICE_PORT ?? "47832");
@@ -20,41 +19,38 @@ const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL ?? "http://127.0.0.1:5173
 const SNAP_DISTANCE = 24;
 const WINDOW_MARGIN = 12;
 
-const PAGE_PATHS = {
-  avatar: {
-    dev: "context-bridge/avatar.html",
-    prod: "context-bridge/avatar.html"
-  },
-  chat: {
-    dev: "context-bridge/chat.html",
-    prod: "context-bridge/chat.html"
-  }
+const AVATAR_PAGE = {
+  dev: "context-bridge/avatar.html",
+  prod: "context-bridge/avatar.html"
 } as const;
 
+type DragSession = {
+  startMouseX: number;
+  startMouseY: number;
+  startWindowX: number;
+  startWindowY: number;
+};
+
 let avatarWindow: BrowserWindow | null = null;
-let chatWindow: BrowserWindow | null = null;
 let clickThrough = false;
 let contextService: ChildProcess | null = null;
 let snapDebounceTimer: NodeJS.Timeout | null = null;
 let isQuitting = false;
+let dragSession: DragSession | null = null;
 
 function getAvatarState(): AvatarState {
   return {
-    chatVisible: Boolean(chatWindow?.isVisible()),
     clickThrough
   };
 }
 
-async function loadRendererPage(
-  target: BrowserWindow,
-  page: keyof typeof PAGE_PATHS
-): Promise<void> {
+async function loadAvatarPage(target: BrowserWindow): Promise<void> {
   if (IS_DEV) {
-    await target.loadURL(`${DEV_SERVER_URL}/${PAGE_PATHS[page].dev}`);
+    await target.loadURL(`${DEV_SERVER_URL}/${AVATAR_PAGE.dev}`);
     return;
   }
 
-  await target.loadFile(path.join(__dirname, "../renderer", PAGE_PATHS[page].prod));
+  await target.loadFile(path.join(__dirname, "../renderer", AVATAR_PAGE.prod));
 }
 
 function createAvatarWindow(): BrowserWindow {
@@ -66,6 +62,7 @@ function createAvatarWindow(): BrowserWindow {
     maxWidth: 480,
     maxHeight: 520,
     transparent: true,
+    backgroundColor: "#00000000",
     frame: false,
     resizable: false,
     hasShadow: false,
@@ -80,11 +77,14 @@ function createAvatarWindow(): BrowserWindow {
   });
 
   window.setAlwaysOnTop(true, "screen-saver");
+  window.setBackgroundColor("#00000000");
   window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   window.setMenuBarVisibility(false);
 
   window.on("move", () => {
-    positionChatWindow();
+    if (dragSession) {
+      return;
+    }
     if (snapDebounceTimer) {
       clearTimeout(snapDebounceTimer);
     }
@@ -100,80 +100,9 @@ function createAvatarWindow(): BrowserWindow {
     }
   });
 
-  void loadRendererPage(window, "avatar");
+  void loadAvatarPage(window);
 
   return window;
-}
-
-function createChatWindow(): BrowserWindow {
-  const window = new BrowserWindow({
-    width: 420,
-    height: 640,
-    minWidth: 380,
-    minHeight: 500,
-    show: false,
-    frame: false,
-    titleBarStyle: "hidden",
-    autoHideMenuBar: true,
-    backgroundColor: "#101826",
-    alwaysOnTop: true,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false
-    }
-  });
-
-  window.setAlwaysOnTop(true, "floating");
-  window.setMenuBarVisibility(false);
-
-  window.on("close", (event) => {
-    if (isQuitting) {
-      return;
-    }
-    event.preventDefault();
-    window.hide();
-  });
-
-  window.on("closed", () => {
-    chatWindow = null;
-  });
-
-  void loadRendererPage(window, "chat");
-
-  return window;
-}
-
-function positionChatWindow(): void {
-  if (!avatarWindow || !chatWindow) {
-    return;
-  }
-
-  const avatarBounds = avatarWindow.getBounds();
-  const chatBounds = chatWindow.getBounds();
-  const activeDisplay = screen.getDisplayMatching(avatarBounds);
-  const workArea = activeDisplay.workArea;
-  const gap = 12;
-
-  let x = avatarBounds.x + avatarBounds.width + gap;
-  let y = avatarBounds.y;
-
-  if (x + chatBounds.width > workArea.x + workArea.width - WINDOW_MARGIN) {
-    x = avatarBounds.x - chatBounds.width - gap;
-  }
-  if (x < workArea.x + WINDOW_MARGIN) {
-    x = workArea.x + WINDOW_MARGIN;
-  }
-
-  if (y + chatBounds.height > workArea.y + workArea.height - WINDOW_MARGIN) {
-    y = workArea.y + workArea.height - chatBounds.height - WINDOW_MARGIN;
-  }
-  if (y < workArea.y + WINDOW_MARGIN) {
-    y = workArea.y + WINDOW_MARGIN;
-  }
-
-  chatWindow.setPosition(Math.round(x), Math.round(y), false);
 }
 
 function snapAvatarWindowToEdge(): void {
@@ -209,31 +138,10 @@ function snapAvatarWindowToEdge(): void {
   }
 }
 
-function toggleChatWindow(forceVisible?: boolean): boolean {
-  if (!chatWindow) {
-    return false;
-  }
-
-  const shouldShow = forceVisible ?? !chatWindow.isVisible();
-  if (shouldShow) {
-    positionChatWindow();
-    chatWindow.show();
-    chatWindow.focus();
-  } else {
-    chatWindow.hide();
-  }
-
-  broadcastAvatarState();
-  return shouldShow;
-}
-
 function setClickThrough(enabled: boolean): AvatarState {
   clickThrough = enabled;
   if (avatarWindow) {
     avatarWindow.setIgnoreMouseEvents(enabled, { forward: true });
-  }
-  if (enabled) {
-    chatWindow?.hide();
   }
   broadcastAvatarState();
   return getAvatarState();
@@ -242,33 +150,6 @@ function setClickThrough(enabled: boolean): AvatarState {
 function broadcastAvatarState(): void {
   const state = getAvatarState();
   avatarWindow?.webContents.send("avatar:state", state);
-  chatWindow?.webContents.send("avatar:state", state);
-}
-
-function buildAssistantReply(text: string): string {
-  const normalized = text.trim();
-  if (normalized.length === 0) {
-    return "Input is empty. Nothing to answer yet.";
-  }
-  if (/evidence|citation|source/i.test(normalized)) {
-    return "Run a context capture first. Then I can return evidence blocks with source metadata.";
-  }
-  if (/plan|task|step/i.test(normalized)) {
-    return "Task intent recorded. Next step is to let LangGraph return an approvable task card.";
-  }
-
-  const shortPreview =
-    normalized.length > 100 ? `${normalized.slice(0, 100)}...` : normalized;
-  return `Received: ${shortPreview}\n\nThe desktop shell is ready for your LangGraph WebSocket/HTTP endpoint.`;
-}
-
-function createSystemMessage(text: string): ChatMessage {
-  return {
-    id: randomUUID(),
-    role: "system",
-    text,
-    time: new Date().toISOString()
-  };
 }
 
 async function serviceFetch<T>(pathname: string, init?: RequestInit): Promise<T> {
@@ -290,7 +171,7 @@ async function serviceFetch<T>(pathname: string, init?: RequestInit): Promise<T>
 }
 
 function broadcastCaptureUpdate(update: CaptureUpdate): void {
-  chatWindow?.webContents.send("context:captured", update);
+  avatarWindow?.webContents.send("context:captured", update);
 }
 
 async function captureContext(request: CaptureRequest): Promise<ContextPack> {
@@ -301,11 +182,6 @@ async function captureContext(request: CaptureRequest): Promise<ContextPack> {
   });
 
   broadcastCaptureUpdate(update);
-  const systemMessage = createSystemMessage(
-    `Context captured: ${update.latest.activeApp} / ${update.latest.windowTitle}`
-  );
-  chatWindow?.webContents.send("chat:reply", systemMessage);
-
   return update.latest;
 }
 
@@ -404,12 +280,6 @@ function openAvatarMenu(): void {
 
   const template: MenuItemConstructorOptions[] = [
     {
-      label: "Toggle Chat Panel",
-      click: () => {
-        toggleChatWindow();
-      }
-    },
-    {
       label: clickThrough ? "Disable Pass-Through" : "Enable Pass-Through",
       click: () => {
         setClickThrough(!clickThrough);
@@ -445,11 +315,40 @@ function openAvatarMenu(): void {
   Menu.buildFromTemplate(template).popup({ window: avatarWindow });
 }
 
-function installIpcHandlers(): void {
-  ipcMain.handle("chat:toggle", () => {
-    return toggleChatWindow();
-  });
+function startWindowDrag(point: WindowDragPoint): void {
+  if (!avatarWindow) {
+    return;
+  }
 
+  const bounds = avatarWindow.getBounds();
+  dragSession = {
+    startMouseX: point.screenX,
+    startMouseY: point.screenY,
+    startWindowX: bounds.x,
+    startWindowY: bounds.y
+  };
+}
+
+function updateWindowDrag(point: WindowDragPoint): void {
+  if (!avatarWindow || !dragSession) {
+    return;
+  }
+
+  const x = dragSession.startWindowX + (point.screenX - dragSession.startMouseX);
+  const y = dragSession.startWindowY + (point.screenY - dragSession.startMouseY);
+  avatarWindow.setPosition(Math.round(x), Math.round(y), false);
+}
+
+function endWindowDrag(): void {
+  if (!dragSession) {
+    return;
+  }
+
+  dragSession = null;
+  snapAvatarWindowToEdge();
+}
+
+function installIpcHandlers(): void {
   ipcMain.handle("avatar:get-state", () => {
     return getAvatarState();
   });
@@ -460,6 +359,18 @@ function installIpcHandlers(): void {
 
   ipcMain.handle("avatar:open-menu", () => {
     openAvatarMenu();
+  });
+
+  ipcMain.handle("avatar:drag-start", (_event, point: WindowDragPoint) => {
+    startWindowDrag(point);
+  });
+
+  ipcMain.handle("avatar:drag-move", (_event, point: WindowDragPoint) => {
+    updateWindowDrag(point);
+  });
+
+  ipcMain.handle("avatar:drag-end", () => {
+    endWindowDrag();
   });
 
   ipcMain.handle("context:capture", async (_event, request: CaptureRequest) => {
@@ -486,16 +397,6 @@ function installIpcHandlers(): void {
       return null;
     }
   );
-
-  ipcMain.handle("chat:send", (_event, text: string) => {
-    const reply: ChatMessage = {
-      id: randomUUID(),
-      role: "assistant",
-      text: buildAssistantReply(text),
-      time: new Date().toISOString()
-    };
-    return reply;
-  });
 }
 
 async function bootstrap(): Promise<void> {
@@ -503,7 +404,6 @@ async function bootstrap(): Promise<void> {
   await startContextService();
 
   avatarWindow = createAvatarWindow();
-  chatWindow = createChatWindow();
 
   installIpcHandlers();
   registerShortcuts();
@@ -511,7 +411,6 @@ async function bootstrap(): Promise<void> {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       avatarWindow = createAvatarWindow();
-      chatWindow = createChatWindow();
       broadcastAvatarState();
     }
   });

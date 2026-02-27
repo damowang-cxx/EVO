@@ -15,10 +15,8 @@ export default defineConfig({
     emptyOutDir: false,
     rollupOptions: {
       input: {
-        avatar: resolve(__dirname, "context-bridge/avatar.html"),
-        chat: resolve(__dirname, "context-bridge/chat.html")
+        avatar: resolve(__dirname, "context-bridge/avatar.html")
       }
     }
   }
 });
-

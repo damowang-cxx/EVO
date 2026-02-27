@@ -21,6 +21,7 @@ export interface ParticleSphereOptions {
   damping?: number;
   maxSpeed?: number;
   baseSize?: number;
+  computeMode?: "auto" | "mrt" | "split";
 }
 
 interface ResolvedParticleSphereOptions {
@@ -53,7 +54,7 @@ export class ParticleSphereGPGPU {
   readonly points: THREE.Points<THREE.BufferGeometry, THREE.RawShaderMaterial>;
   readonly particleCount: number;
   readonly simulationSize: number;
-  readonly mode: ComputeMode;
+  mode: ComputeMode;
 
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
@@ -126,7 +127,18 @@ export class ParticleSphereGPGPU {
     );
     this.computeScene.add(this.computeQuad);
 
-    this.mode = this.supportsMrt() ? "mrt" : "split";
+    const requestedMode = options.computeMode ?? "auto";
+    if (requestedMode === "split") {
+      this.mode = "split";
+    } else if (requestedMode === "mrt") {
+      this.mode = "mrt";
+    } else {
+      this.mode = this.supportsMrt() ? "mrt" : "split";
+    }
+
+    if (this.mode === "mrt" && !this.supportsMrt()) {
+      this.mode = "split";
+    }
     if (this.mode === "mrt") {
       this.setupMrtPipeline();
     } else {
@@ -142,19 +154,7 @@ export class ParticleSphereGPGPU {
   setSize(width: number, height: number): void {
     this.renderMaterial.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
     this.renderMaterial.uniforms.uViewportHeight.value = Math.max(1, height);
-    const safeWidth = Math.max(1, width);
-    const safeHeight = Math.max(1, height);
-
-    this.mrtTargets?.[0].setSize(this.options.S, this.options.S);
-    this.mrtTargets?.[1].setSize(this.options.S, this.options.S);
-    this.posTargets?.[0].setSize(this.options.S, this.options.S);
-    this.posTargets?.[1].setSize(this.options.S, this.options.S);
-    this.velTargets?.[0].setSize(this.options.S, this.options.S);
-    this.velTargets?.[1].setSize(this.options.S, this.options.S);
-
-    if (safeWidth <= 0 || safeHeight <= 0) {
-      return;
-    }
+    void width;
   }
 
   update(dt: number, audioAmp: number): void {
@@ -251,25 +251,37 @@ export class ParticleSphereGPGPU {
       return false;
     }
 
-    const probe = this.createStateRenderTarget(2);
-    const valid = probe.textures.length >= 2;
-    probe.dispose();
-    return valid;
+    let probe: THREE.WebGLRenderTarget | null = null;
+    try {
+      probe = this.createStateRenderTarget(2);
+      return this.getColorAttachmentCount(probe) >= 2;
+    } catch {
+      return false;
+    } finally {
+      probe?.dispose();
+    }
   }
 
   private createStateRenderTarget(count = 1): THREE.WebGLRenderTarget {
-    const target = new THREE.WebGLRenderTarget(this.options.S, this.options.S, {
+    const baseOptions: THREE.RenderTargetOptions = {
       format: THREE.RGBAFormat,
       type: this.rtType,
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
       depthBuffer: false,
       stencilBuffer: false,
-      generateMipmaps: false,
-      count
-    });
+      generateMipmaps: false
+    };
 
-    for (const texture of target.textures) {
+    const target =
+      count > 1
+        ? new THREE.WebGLRenderTarget(this.options.S, this.options.S, {
+            ...baseOptions,
+            count
+          })
+        : new THREE.WebGLRenderTarget(this.options.S, this.options.S, baseOptions);
+
+    for (const texture of this.getAllColorTextures(target)) {
       texture.format = THREE.RGBAFormat;
       texture.type = this.rtType;
       texture.minFilter = THREE.NearestFilter;
@@ -286,7 +298,16 @@ export class ParticleSphereGPGPU {
   private createGeometry(): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
     const position = new Float32Array(this.particleCount * 3);
+    const targetData = makeTargetSphereTexData(this.options.S, this.options.R);
     const refUV = makeRefUVAttribute(this.options.S);
+
+    for (let i = 0; i < this.particleCount; i += 1) {
+      const p3 = i * 3;
+      const p4 = i * 4;
+      position[p3] = targetData[p4];
+      position[p3 + 1] = targetData[p4 + 1];
+      position[p3 + 2] = targetData[p4 + 2];
+    }
 
     geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
     geometry.setAttribute("refUV", new THREE.BufferAttribute(refUV, 2));
@@ -303,10 +324,10 @@ export class ParticleSphereGPGPU {
       glslVersion: THREE.GLSL3,
       vertexShader: renderVert,
       fragmentShader: renderFrag,
-      transparent: true,
+      transparent: false,
       depthWrite: false,
       depthTest: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NoBlending,
       uniforms: {
         uPosTex: { value: this.getCurrentPosTexture() },
         uTargetTex: { value: this.targetTexture },
@@ -327,20 +348,13 @@ export class ParticleSphereGPGPU {
     this.mrtTargets = [rtA, rtB];
     this.currentIndex = 0;
 
-    this.computeMrtMaterial = new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: computeVert,
-      fragmentShader: computeFrag,
-      uniforms: this.makeCommonUniforms()
-    });
+    this.computeMrtMaterial = this.createComputeMaterial(
+      computeFrag,
+      this.makeCommonUniforms()
+    );
 
-    this.initMrtMaterial = new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: computeVert,
-      fragmentShader: initMrtFrag,
-      uniforms: {
-        uTargetTex: { value: this.targetTexture }
-      }
+    this.initMrtMaterial = this.createComputeMaterial(initMrtFrag, {
+      uTargetTex: { value: this.targetTexture }
     });
 
     this.runComputePass(this.initMrtMaterial, rtA);
@@ -356,39 +370,22 @@ export class ParticleSphereGPGPU {
     this.velTargets = [velA, velB];
     this.currentIndex = 0;
 
-    this.computeVelMaterial = new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: computeVert,
-      fragmentShader: computeVelFrag,
-      uniforms: this.makeCommonUniforms()
+    this.computeVelMaterial = this.createComputeMaterial(
+      computeVelFrag,
+      this.makeCommonUniforms()
+    );
+
+    this.computePosMaterial = this.createComputeMaterial(computePosFrag, {
+      uPosTex: { value: this.getRenderTargetTexture(posA) },
+      uNextVelTex: { value: this.getRenderTargetTexture(velA) },
+      uDt: { value: 1 / 60 }
     });
 
-    this.computePosMaterial = new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: computeVert,
-      fragmentShader: computePosFrag,
-      uniforms: {
-        uPosTex: { value: posA.texture },
-        uNextVelTex: { value: velA.texture },
-        uDt: { value: 1 / 60 }
-      }
+    this.initPosMaterial = this.createComputeMaterial(initPosFrag, {
+      uTargetTex: { value: this.targetTexture }
     });
 
-    this.initPosMaterial = new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: computeVert,
-      fragmentShader: initPosFrag,
-      uniforms: {
-        uTargetTex: { value: this.targetTexture }
-      }
-    });
-
-    this.initVelMaterial = new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: computeVert,
-      fragmentShader: initVelFrag,
-      uniforms: {}
-    });
+    this.initVelMaterial = this.createComputeMaterial(initVelFrag, {});
 
     this.runComputePass(this.initPosMaterial, posA);
     this.runComputePass(this.initPosMaterial, posB);
@@ -413,6 +410,22 @@ export class ParticleSphereGPGPU {
     };
   }
 
+  private createComputeMaterial(
+    fragmentShader: string,
+    uniforms: Record<string, { value: unknown }>
+  ): THREE.RawShaderMaterial {
+    return new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: computeVert,
+      fragmentShader,
+      uniforms,
+      blending: THREE.NoBlending,
+      depthWrite: false,
+      depthTest: false,
+      transparent: false
+    });
+  }
+
   private runComputePass(
     material: THREE.RawShaderMaterial,
     target: THREE.WebGLRenderTarget
@@ -432,8 +445,14 @@ export class ParticleSphereGPGPU {
     const nextIndex = 1 - this.currentIndex;
     const next = this.mrtTargets[nextIndex];
 
-    this.computeMrtMaterial.uniforms.uPosTex.value = current.textures[0];
-    this.computeMrtMaterial.uniforms.uVelTex.value = current.textures[1];
+    this.computeMrtMaterial.uniforms.uPosTex.value = this.getRenderTargetTexture(
+      current,
+      0
+    );
+    this.computeMrtMaterial.uniforms.uVelTex.value = this.getRenderTargetTexture(
+      current,
+      1
+    );
     this.computeMrtMaterial.uniforms.uTargetTex.value = this.targetTexture;
     this.computeMrtMaterial.uniforms.uTime.value = this.time;
     this.computeMrtMaterial.uniforms.uDt.value = dt;
@@ -442,8 +461,10 @@ export class ParticleSphereGPGPU {
     this.runComputePass(this.computeMrtMaterial, next);
 
     this.currentIndex = nextIndex;
-    this.renderMaterial.uniforms.uPosTex.value =
-      this.mrtTargets[this.currentIndex].textures[0];
+    this.renderMaterial.uniforms.uPosTex.value = this.getRenderTargetTexture(
+      this.mrtTargets[this.currentIndex],
+      0
+    );
   }
 
   private stepSplit(dt: number, audioAmp: number): void {
@@ -459,32 +480,76 @@ export class ParticleSphereGPGPU {
     const current = this.currentIndex;
     const next = 1 - current;
 
-    this.computeVelMaterial.uniforms.uPosTex.value = this.posTargets[current].texture;
-    this.computeVelMaterial.uniforms.uVelTex.value = this.velTargets[current].texture;
+    this.computeVelMaterial.uniforms.uPosTex.value = this.getRenderTargetTexture(
+      this.posTargets[current]
+    );
+    this.computeVelMaterial.uniforms.uVelTex.value = this.getRenderTargetTexture(
+      this.velTargets[current]
+    );
     this.computeVelMaterial.uniforms.uTargetTex.value = this.targetTexture;
     this.computeVelMaterial.uniforms.uTime.value = this.time;
     this.computeVelMaterial.uniforms.uDt.value = dt;
     this.computeVelMaterial.uniforms.uAudioAmp.value = audioAmp;
     this.runComputePass(this.computeVelMaterial, this.velTargets[next]);
 
-    this.computePosMaterial.uniforms.uPosTex.value = this.posTargets[current].texture;
-    this.computePosMaterial.uniforms.uNextVelTex.value = this.velTargets[next].texture;
+    this.computePosMaterial.uniforms.uPosTex.value = this.getRenderTargetTexture(
+      this.posTargets[current]
+    );
+    this.computePosMaterial.uniforms.uNextVelTex.value = this.getRenderTargetTexture(
+      this.velTargets[next]
+    );
     this.computePosMaterial.uniforms.uDt.value = dt;
     this.runComputePass(this.computePosMaterial, this.posTargets[next]);
 
     this.currentIndex = next;
-    this.renderMaterial.uniforms.uPosTex.value =
-      this.posTargets[this.currentIndex].texture;
+    this.renderMaterial.uniforms.uPosTex.value = this.getRenderTargetTexture(
+      this.posTargets[this.currentIndex]
+    );
   }
 
   private getCurrentPosTexture(): THREE.Texture {
     if (this.mode === "mrt" && this.mrtTargets) {
-      return this.mrtTargets[this.currentIndex].textures[0];
+      return this.getRenderTargetTexture(this.mrtTargets[this.currentIndex], 0);
     }
     if (this.posTargets) {
-      return this.posTargets[this.currentIndex].texture;
+      return this.getRenderTargetTexture(this.posTargets[this.currentIndex], 0);
     }
     return this.targetTexture;
   }
-}
 
+  private getColorAttachmentCount(target: THREE.WebGLRenderTarget): number {
+    const textures = (target as THREE.WebGLRenderTarget & {
+      textures?: THREE.Texture[];
+    }).textures;
+    if (Array.isArray(textures) && textures.length > 0) {
+      return textures.length;
+    }
+    return target.texture ? 1 : 0;
+  }
+
+  private getAllColorTextures(target: THREE.WebGLRenderTarget): THREE.Texture[] {
+    const textures = (target as THREE.WebGLRenderTarget & {
+      textures?: THREE.Texture[];
+    }).textures;
+    if (Array.isArray(textures) && textures.length > 0) {
+      return textures;
+    }
+    return [target.texture];
+  }
+
+  private getRenderTargetTexture(
+    target: THREE.WebGLRenderTarget,
+    index = 0
+  ): THREE.Texture {
+    const textures = (target as THREE.WebGLRenderTarget & {
+      textures?: THREE.Texture[];
+    }).textures;
+    if (Array.isArray(textures) && textures[index]) {
+      return textures[index];
+    }
+    if (index === 0 && target.texture) {
+      return target.texture;
+    }
+    throw new Error(`Missing color attachment ${index}.`);
+  }
+}

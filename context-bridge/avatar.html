@@ -3,25 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DeskPet Avatar</title>
+    <title>DeskPet Holographic Core</title>
   </head>
   <body>
     <div id="app">
-      <canvas id="avatar-canvas"></canvas>
-      <div class="controls">
-        <button id="toggle-chat" type="button">Chat</button>
-        <button id="capture-context" type="button">Capture</button>
-        <button id="toggle-through" type="button">PassThrough</button>
-        <button id="load-audio" type="button">LoadAudio</button>
+      <div id="canvas-container" aria-hidden="true"></div>
+
+      <div id="mode-projection" class="mode-projection" aria-hidden="true">
+        <button id="mode-chat" type="button" class="mode-btn">CHAT</button>
+        <button id="mode-research" type="button" class="mode-btn">RESEARCH</button>
       </div>
-      <div class="amp-control">
-        <label for="debug-amp">DebugAmp</label>
-        <input id="debug-amp" type="range" min="0" max="1" step="0.01" value="0" />
+
+      <section id="holo-dialog" class="holo-dialog" aria-live="polite">
+        <header class="dialog-header">
+          <p id="dialog-mode-label">CHAT</p>
+          <button id="dialog-close" type="button" aria-label="Close dialog">X</button>
+        </header>
+
+        <div id="dialog-messages" class="dialog-messages"></div>
+        <div id="approval-stack" class="approval-stack"></div>
+
+        <form id="dialog-composer" class="dialog-composer">
+          <input
+            id="dialog-input"
+            type="text"
+            autocomplete="off"
+            placeholder="Send message..."
+          />
+          <button id="dialog-send" type="submit">SEND</button>
+        </form>
+      </section>
+
+      <div id="research-converge-layer" class="research-converge-layer" aria-hidden="true">
+        <div class="converge-grid"></div>
+        <div id="converge-frame" class="converge-frame"></div>
+        <p class="converge-text">RESEARCH PROJECTION</p>
       </div>
-      <p id="status">Shortcuts: Ctrl/Cmd+Shift+C capture, X passthrough, S screenshot.</p>
-      <p id="metrics">fps -- | amp 0.00 | particles 147456</p>
-      <input id="audio-file" type="file" accept="audio/*" hidden />
-      <audio id="avatar-audio" preload="auto" hidden></audio>
     </div>
     <script type="module" src="/context-bridge/src/avatar/main.ts"></script>
   </body>

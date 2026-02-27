@@ -16,21 +16,20 @@ function subscribe<T>(
 }
 
 const api: DesktopBridge = {
-  toggleChat: () => ipcRenderer.invoke("chat:toggle"),
   getAvatarState: () => ipcRenderer.invoke("avatar:get-state"),
   setClickThrough: (enabled: boolean) =>
     ipcRenderer.invoke("avatar:set-click-through", enabled),
   openAvatarMenu: () => ipcRenderer.invoke("avatar:open-menu"),
+  startWindowDrag: (point) => ipcRenderer.invoke("avatar:drag-start", point),
+  updateWindowDrag: (point) => ipcRenderer.invoke("avatar:drag-move", point),
+  endWindowDrag: () => ipcRenderer.invoke("avatar:drag-end"),
   captureContext: (request: CaptureRequest) =>
     ipcRenderer.invoke("context:capture", request),
   getCaptureLog: () => ipcRenderer.invoke("context:get-log"),
   setCaptureApproval: (id: string, approved: boolean) =>
     ipcRenderer.invoke("context:set-approval", id, approved),
-  sendChatMessage: (text: string) => ipcRenderer.invoke("chat:send", text),
   onContextCaptured: (listener) => subscribe("context:captured", listener),
-  onClickThroughChanged: (listener) => subscribe("avatar:state", listener),
-  onChatReply: (listener) => subscribe("chat:reply", listener)
+  onClickThroughChanged: (listener) => subscribe("avatar:state", listener)
 };
 
 contextBridge.exposeInMainWorld("deskpet", api);
-

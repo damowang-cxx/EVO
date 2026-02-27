@@ -1,9 +1,9 @@
-# DeskPet Shell (Electron + Three.js GPGPU)
+# DeskPet Shell (Electron + Three.js)
 
 This repository contains a runnable desktop shell for an AI assistant:
 
-- Avatar Shell: transparent always-on-top window with a WebGL2 GPGPU particle energy sphere.
-- Chat Panel: floating panel with chat cards, task card, and evidence cards.
+- Avatar Shell: transparent always-on-top single window with a cyber holographic particle avatar.
+- Holographic Dialog: click avatar to project `chat/research` mode buttons, then open an in-window dialog.
 - Context Bridge Service: local daemon for active-window capture, optional screenshot capture, approval status, and audit hash chain.
 
 ## Quick Start
@@ -20,17 +20,28 @@ npm run build
 electron .
 ```
 
-## Avatar Acceptance Targets
+## Cloud API Integration
 
-- Default simulation size: `S=384` (`147,456` particles).
-- `audioAmp=0`: sphere remains stable with gentle breathing + swirl.
-- `audioAmp` increases: stronger edge jitter, weaker center jitter.
-- Transparent background with visible bloom glow.
+Frontend only calls FastAPI (`:8000`) via POST-SSE:
 
-## Avatar Controls
+- `/chat/stream`
+- `/runs/stream`
+- `/runs/{thread_id}/resume/stream`
 
-- `LoadAudio`: pick a local audio file and feed analyser RMS to particle jitter.
-- `DebugAmp` slider: manually drive `audioAmp` from `0..1` (useful without audio input).
+Set API base with either:
+
+- `VITE_AGENT_API_BASE` (recommended for Vite)
+- `AGENT_API_BASE` (runtime fallback)
+
+Default is `http://127.0.0.1:8000`.
+
+## Avatar Interaction
+
+- Startup: show model only.
+- Single-click model: show `chat/research` holographic buttons at the top-right.
+- Double-click model: cycle projection shapes (`core/singularity/mimetic-head`).
+- Long-press model: drag window.
+- Research send: run particle-converge animation before opening/streaming the research dialog state.
 
 ## Desktop Shortcuts
 
@@ -41,9 +52,6 @@ electron .
 ## Project Layout
 
 - `desktop-main/`: Electron main process + preload bridge
-- `context-bridge/src/particles/`: GPGPU particle sphere implementation and shaders
-- `context-bridge/src/audio/`: audio amplitude extraction and smoothing
-- `context-bridge/src/render/`: bloom post-processing setup
+- `context-bridge/src/avatar/`: avatar renderer + holographic dialog runtime
 - `context-service/`: local context daemon
 - `shared/`: cross-process schema and contracts
-

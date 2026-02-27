@@ -10,25 +10,15 @@ uniform float uAudioAmp;
 out vec4 outColor;
 
 void main() {
-  vec2 p = gl_PointCoord * 2.0 - 1.0;
-  float r2 = dot(p, p);
-  if (r2 > 1.0) {
-    discard;
+  vec3 cyberCyan = vec3(0.0, 0.95, 1.0);
+  vec3 cyberMagenta = vec3(1.0, 0.0, 0.24);
+  vec3 cyberYellow = vec3(0.99, 0.93, 0.04);
+
+  vec3 baseColor = mix(cyberCyan, cyberMagenta, vEdge);
+  if (vSeed > 0.95) {
+    baseColor = cyberYellow;
   }
 
-  float core = exp(-r2 * 8.0);
-  float halo = exp(-r2 * 2.2);
-
-  float flicker = 0.55 + 0.45 * sin(vSeed * 47.0 + uTime * 5.5 + uAudioAmp * 9.0);
-  float edgeIntensity = mix(0.65, 1.55, vEdge);
-  float audioBoost = 0.75 + uAudioAmp * 1.1;
-
-  float alpha = (core * 1.25 + halo * 0.40) * edgeIntensity * flicker * audioBoost;
-
-  vec3 inner = vec3(0.12, 0.56, 1.0);
-  vec3 outer = vec3(0.70, 0.95, 1.0);
-  vec3 color = mix(inner, outer, vEdge);
-
-  outColor = vec4(color * alpha, alpha);
+  float pulse = 0.85 + 0.15 * sin(uTime * 4.0 + vSeed * 40.0 + uAudioAmp * 8.0);
+  outColor = vec4(baseColor * pulse, 1.0);
 }
-
